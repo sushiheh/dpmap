@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mongolia ADM0+ADM1+ADM2+ADM3 + Visible Polygon Search + Map Gallery Carousel (Arrow Keys + Lightbox)</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; }
+
+    /* ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ layout: map grows when sidebar hidden */
+    .app {
+      height: 100%;
+      display: grid;
+      grid-template-columns: 1fr 430px;
+      transition: grid-template-columns 180ms ease;
+      position: relative;
+    }
+    .app.sidebar-hidden {
+      grid-template-columns: 1fr 0px;
+    }
+
+    #map { height: 100%; background: #f3f4f6; }
+
+    .sidebar {
+      height: 100%;
+      border-left: 1px solid #e5e7eb;
+      background: #fff;
+      padding: 14px;
+      overflow: auto;
+      box-sizing: border-box;
+      transition: transform 180ms ease, opacity 180ms ease;
+      transform: translateX(0);
+      opacity: 1;
+    }
+    .app.sidebar-hidden .sidebar {
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sidebar h2 { font-size: 18px; margin: 0 0 8px 0; }
+    .muted { color: #6b7280; font-size: 13px; line-height: 1.35; }
+    .panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f0f0f0; }
+    .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .paintStatus {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #4b5563;
+    }
+
+    .btn {
+      cursor: pointer;
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      user-select: none;
+    }
+    .btn:hover { background: #f3f4f6; }
+
+    .badge {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #3730a3;
+    }
+
+    /* Search UI */
+    .searchWrap { margin-top: 10px; }
+    .searchRow { display: flex; gap: 8px; }
+    .searchInput {
+      flex: 1;
+      border: 1px solid #e5e7eb;
+      background: #fff;
+      padding: 9px 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    .results {
+      margin-top: 10px;
+      border: 1px solid #eee;
+      border-radius: 12px;
+      overflow: hidden;
+      display: none;
+    }
+    .resultItem {
+      padding: 9px 10px;
+      cursor: pointer;
+      font-size: 14px;
+      border-top: 1px solid #f3f4f6;
+      background: #fff;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .resultItem:first-child { border-top: none; }
+    .resultItem:hover { background: #f9fafb; }
+    .pill {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      color: #374151;
+      white-space: nowrap;
+    }
+    .labelToggles {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      color: #374151;
+    }
+    .labelToggleRow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .labelToggleRow input {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: #2563eb;
+    }
+
+    /* ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Sidebar gallery: vertical scroll list */
+    .gallery {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 10px;
+      max-height: 55vh;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 18px;
+      box-sizing: border-box;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      position: relative;
+      max-width: min(900px, 72vw);
+      max-height: 69vh;
+      width: 100%;
+    }
+    .lightbox-img {
+      width: 100%;
+      height: auto;
+      max-height: 69vh;
+      object-fit: contain;
+      display: block;
+      border-radius: 14px;
+      background: #111;
+    }
+    .lightbox-close {
+      position: absolute;
+      top: -12px;
+      right: -12px;
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(0,0,0,0.55);
+      color: #fff;
+      font-size: 22px;
+      line-height: 36px;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .lightbox-caption {
+      margin-top: 10px;
+      color: rgba(255,255,255,0.85);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .leaflet-control-layers { border-radius: 12px; overflow: hidden; }
+    .poly-label {
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(17, 24, 39, 0.18);
+      border-radius: 6px;
+      color: #111827;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 5px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .leaflet-interactive {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 190ms ease, filter 190ms ease;
+    }
+    .leaflet-interactive.poly-popout-active {
+      transform: translate(-2px, -3px) scale(1.02);
+      filter:
+        drop-shadow(0 2px 0 rgba(15, 23, 42, 0.26))
+        drop-shadow(0 6px 10px rgba(15, 23, 42, 0.24))
+        drop-shadow(0 10px 18px rgba(15, 23, 42, 0.16));
+    }
+    .leaflet-interactive.poly-pop-burst {
+      animation: polyPopBurst 240ms ease-out;
+    }
+    @keyframes polyPopBurst {
+      0% { transform: translate(0, 0) scale(1); }
+      60% { transform: translate(-3px, -4px) scale(1.035); }
+      100% { transform: translate(-2px, -3px) scale(1.02); }
+    }
+
+    /* ================= MAP TOP-LEFT GALLERY CONTROL ================= */
+    .leaflet-top.leaflet-left .mapGallery {
+      width: 525px;
+      max-width: calc(100vw - 24px);
+      background: rgba(255,255,255,0.92);
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      box-shadow: 0 10px 25px rgba(255,255,255,0.92);
+      overflow: hidden;
+      backdrop-filter: blur(6px);
+    }
+    .mapGallery .mg-head {
+      padding: 10px 12px;
+      border-bottom: 1px solid #eef2f7;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .mapGallery .mg-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mapGallery .mg-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #111827;
+      line-height: 1.2;
+    }
+    .mapGallery .mg-kind {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #3730a3;
+      white-space: nowrap;
+    }
+    .mapGallery .mg-collapse {
+      cursor: pointer;
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.2;
+      color: #1f2937;
+    }
+    .mapGallery .mg-collapse:hover { background: #f3f4f6; }
+    .mapGallery .mg-body { padding: 10px 12px 12px; }
+    .mapGallery .mg-frame {
+      aspect-ratio: auto;
+      height: 400px;
+      width: 100%;
+      background: #f9fafb;
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+    }
+    .mapGallery .mg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      cursor: pointer;
+      background: #e5e7eb;
+    }
+    .mapGallery .mg-nav {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .mapGallery .mg-btn {
+      cursor: pointer;
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      user-select: none;
+    }
+    .mapGallery .mg-btn:hover { background: #f3f4f6; }
+    .mapGallery .mg-meta {
+      flex: 1;
+      text-align: center;
+      font-size: 12px;
+      color: #6b7280;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .leaflet-top.leaflet-left .mapGallery.collapsed {
+      width: 280px;
+    }
+    .mapGallery.collapsed .mg-head {
+      border-bottom: none;
+    }
+    .mapGallery.collapsed .mg-body {
+      display: none;
+    }
+
+    /* ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ floating toggle button */
+    .toggleSidebarBtn {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 1200;
+      border: 1px solid #e5e7eb;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(6px);
+      padding: 8px 10px;
+      border-radius: 12px;
+      font-size: 14px;
+      cursor: pointer;
+      user-select: none;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+    }
+    .toggleSidebarBtn:hover { background: rgba(243,244,246,0.92); }
+
+    @media (max-width: 900px) {
+      /* keep your existing mobile layout; sidebar toggle still works */
+      .app { grid-template-columns: 1fr; grid-template-rows: 1fr 44vh; }
+      .app.sidebar-hidden { grid-template-rows: 1fr 0px; }
+      .sidebar { border-left: none; border-top: 1px solid #e5e7eb; }
+      .app.sidebar-hidden .sidebar { transform: translateY(100%); }
+      .toggleSidebarBtn { right: 12px; }
+      .leaflet-top.leaflet-left .mapGallery { width: 400px; }
+      .leaflet-top.leaflet-left .mapGallery.collapsed { width: 260px; }
+      .mapGallery .mg-frame { height: 300px; }
+    }
+
+    /* ================= BOTTOM-LEFT ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ-5.pngÃƒÂ¢Ã¢â€šÂ¬Ã‚Â PREVIEW CONTROL ================= */
+    .leaflet-bottom.leaflet-left .cornerPreview {
+      width: 378px;
+      max-width: calc(100vw - 24px);
+      background: rgba(255,255,255,0.92);
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+      overflow: hidden;
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+    }
+    .cornerPreview .cp-head{
+      padding: 8px 10px;
+      border-bottom: 1px solid #eef2f7;
+      display:flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+    .cornerPreview .cp-title{
+      font-size: 12px;
+      font-weight: 600;
+      color:#111827;
+      white-space: nowrap;
+      overflow:hidden;
+      text-overflow: ellipsis;
+    }
+    .cornerPreview .cp-tag{
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      color: #374151;
+      white-space: nowrap;
+    }
+    .cornerPreview .cp-body{ padding: 8px 10px 10px; }
+    .cornerPreview .cp-img{
+      width: 100%;
+      height: 360px;
+      object-fit: contain;
+      display:block;
+      border-radius: 12px;
+      background:#111;
+      cursor: pointer;
+    }
+    @media (max-width: 900px) {
+      .leaflet-bottom.leaflet-left .cornerPreview { width: 198px; }
+      .cornerPreview .cp-img { height: 126px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app" id="appRoot">
+    <div id="map"></div>
+
+    <!-- ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ toggle button (always visible) -->
+    <button id="toggleSidebarBtn" class="toggleSidebarBtn">Hide sidebar</button>
+
+    <aside class="sidebar" id="sidebar">
+      <h2 id="title">Select a region</h2>
+
+      <!-- ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Polygon search (VISIBLE layers only) -->
+      <div class="searchWrap">
+        <div class="searchRow">
+          <input id="polySearch" class="searchInput" placeholder="Search" />
+          <button id="searchBtn" class="btn">Search</button>
+        </div>
+        <div class="muted" style="margin-top:8px">
+          Searches ONLY layers currently toggled ON in the layer control.
+        </div>
+        <div id="results" class="results"></div>
+        <div class="labelToggles">
+          <label class="labelToggleRow">
+            <input id="toggleLabels" type="checkbox" checked />
+            <span>Show polygon labels</span>
+          </label>
+          <label class="labelToggleRow">
+            <input id="toggleAdm3Labels" type="checkbox" />
+            <span>Show ADM3 labels (heavier)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="muted" id="hint" style="margin-top:12px">
+        Toggle layers ON, then search. Click polygons to load images.
+      </div>
+
+      <div class="panel">
+        <div class="muted">Paint mode</div>
+        <div class="row">
+          <button class="btn" id="paintOffBtn">Paint off</button>
+          <button class="btn" id="paintRedBtn">Paint red</button>
+          <button class="btn" id="paintBlueBtn">Paint blue</button>
+          <button class="btn" id="clearPaintBtn">Clear paints</button>
+        </div>
+        <div id="paintStatus" class="paintStatus">Mode: Off</div>
+      </div>
+
+      <div class="panel" id="content" style="display:none;">
+        <div class="badge" id="kindBadge">Active</div>
+
+        <div class="row">
+          <button class="btn" id="zoomBtn">Zoom to region</button>
+          <button class="btn" id="clearBtn">Clear</button>
+        </div>
+
+        <div class="panel">
+          <div class="muted">
+            <div style="margin-top:6px">
+              <code>./imgs/ADM0/&lt;name&gt;-1.png</code><br/>
+              <code>./imgs/ADM1/&lt;name&gt;-1.png</code><br/>
+              <code>./imgs/ADM2/&lt;name&gt;-1.png</code><br/>
+              <code>./imgs/ADM3/&lt;id-or-name&gt;-1.png</code>
+            </div>
+          </div>
+
+          <div id="galleryTitle" style="margin-top:10px; font-weight:600; color:#111827;"></div>
+          <div id="gallery" class="gallery"></div>
+          <div class="muted" style="margin-top:10px;"></div>
+        </div>
+      </div>
+
+      <div class="panel muted" style="margin-top:14px;">
+        <code></code>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox" aria-hidden="true">
+    <div class="lightbox-inner">
+      <div id="lightboxClose" class="lightbox-close" title="Close">&times;</div>
+      <img id="lightboxImg" class="lightbox-img" alt="Fullscreen image" />
+      <div id="lightboxCaption" class="lightbox-caption"></div>
+    </div>
+  </div>
+
+  <script>
+    // ================= CONFIG =================
+    const ADM0_GEOJSON_PATH = './merged1.geojson';
+    const ADM1_GEOJSON_PATH = './geoBoundaries-MNG-ADM1.geojson';
+    const ADM2_GEOJSON_PATH = './geoBoundaries-MNG-ADM2.geojson';
+    const ADM3_TOPOJSON_PATH = './boundaries_bag_khoroo_cleaned (2).json';
+
+    const ADM0_IMGS_DIR = './imgs/ADM0';
+    const ADM1_IMGS_DIR = './imgs/ADM1';
+    const ADM2_IMGS_DIR = './imgs/ADM2';
+    const ADM3_IMGS_DIR = './imgs/ADM3';
+
+    const MAX_IMAGES = 15;
+
+    const ADM0_NAME_KEY = 'shapeName';
+    const ADM1_NAME_KEY = 'shapeName';
+    const ADM2_NAME_KEYS = ['shapeName', 'NAME_2', 'ADM2_EN', 'name'];
+
+    const ADM2_INTERACT_MIN_ZOOM = 7;
+    const ADM3_INTERACT_MIN_ZOOM = 11;
+
+    const ADM3_ID_KEYS = ['subdist_id', 'id', 'code'];
+    const ADM3_NAME_KEYS = ['name', 'shapeName', 'NAME_3', 'khoroo', 'bag'];
+
+    // ================= DOM =================
+    const elTitle = document.getElementById('title');
+    const elHint = document.getElementById('hint');
+    const elContent = document.getElementById('content');
+    const elKindBadge = document.getElementById('kindBadge');
+    const elZoomBtn = document.getElementById('zoomBtn');
+    const elClearBtn = document.getElementById('clearBtn');
+    const elGallery = document.getElementById('gallery');
+    const elGalleryTitle = document.getElementById('galleryTitle');
+
+    // Sidebar toggle DOM
+    const elAppRoot = document.getElementById('appRoot');
+    const elToggleSidebarBtn = document.getElementById('toggleSidebarBtn');
+
+    // Search DOM
+    const elPolySearch = document.getElementById('polySearch');
+    const elSearchBtn = document.getElementById('searchBtn');
+    const elResults = document.getElementById('results');
+    const elToggleLabels = document.getElementById('toggleLabels');
+    const elToggleAdm3Labels = document.getElementById('toggleAdm3Labels');
+    const elPaintOffBtn = document.getElementById('paintOffBtn');
+    const elPaintRedBtn = document.getElementById('paintRedBtn');
+    const elPaintBlueBtn = document.getElementById('paintBlueBtn');
+    const elClearPaintBtn = document.getElementById('clearPaintBtn');
+    const elPaintStatus = document.getElementById('paintStatus');
+
+    // ================= SIDEBAR TOGGLE =================
+    let sidebarHidden = false;
+
+    function setSidebarHidden(hidden) {
+      sidebarHidden = hidden;
+      elAppRoot.classList.toggle('sidebar-hidden', sidebarHidden);
+      elToggleSidebarBtn.textContent = sidebarHidden ? 'Show sidebar' : 'Hide sidebar';
+
+      // Leaflet needs to recalc size after container changes
+      setTimeout(() => map.invalidateSize(), 220);
+    }
+
+    elToggleSidebarBtn.addEventListener('click', () => setSidebarHidden(!sidebarHidden));
+
+    // Optional hotkey: "B" toggles sidebar
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'b' || e.key === 'B') setSidebarHidden(!sidebarHidden);
+    });
+
+    // ================= LIGHTBOX =================
+    const elLightbox = document.getElementById('lightbox');
+    const elLightboxImg = document.getElementById('lightboxImg');
+    const elLightboxCaption = document.getElementById('lightboxCaption');
+    const elLightboxClose = document.getElementById('lightboxClose');
+
+    function openLightbox(src, caption) {
+      elLightboxImg.src = src;
+      elLightboxCaption.textContent = caption || '';
+      elLightbox.classList.add('open');
+      elLightbox.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+    }
+    function closeLightbox() {
+      elLightbox.classList.remove('open');
+      elLightbox.setAttribute('aria-hidden', 'true');
+      elLightboxImg.removeAttribute('src');
+      elLightboxCaption.textContent = '';
+      document.body.style.overflow = '';
+    }
+    elLightbox.addEventListener('click', (e) => { if (e.target === elLightbox) closeLightbox(); });
+    elLightboxClose.addEventListener('click', closeLightbox);
+
+    // ================= MAP =================
+    const map = L.map('map', { zoomControl: false, attributionControl: false })
+      .setView([47.92, 106.92], 6);
+    
+    L.control.zoom({ position: 'bottomright' }).addTo(map)
+
+    // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ BASEMAPS (TOGGLE)
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    });
+
+    const osmHOT = L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors, HOT'
+    });
+
+    const emptyBase = L.layerGroup();
+    emptyBase.addTo(map);
+
+    // Stable draw order
+    map.createPane('paneADM0'); map.getPane('paneADM0').style.zIndex = 410;
+    map.createPane('paneADM1'); map.getPane('paneADM1').style.zIndex = 420;
+    map.createPane('paneADM2'); map.getPane('paneADM2').style.zIndex = 430;
+    map.createPane('paneADM3'); map.getPane('paneADM3').style.zIndex = 440;
+
+    let adm0Layer = null;
+    let adm1Layer = null;
+    let adm2Layer = null;
+    let adm3Layer = null;
+
+    // Selection
+    let activeLayer = null;
+    let activeLayerGroup = null;
+
+    // Search index
+    const searchIndex = [];
+    const labelRegistry = [];
+    const allFeatureLayers = [];
+    const paintByLayer = new WeakMap();
+    let showLabels = true;
+    let showAdm3Labels = false;
+    let paintMode = 'off';
+
+    // ================= STYLES =================
+    function adm0BaseStyle() { return { color:"#0f172a", weight:2.2, fillColor:"#fbbf24", fillOpacity:0.12 }; }
+    function adm0HoverStyle(){ return { color:"#0f172a", weight:3.0, fillColor:"#f59e0b", fillOpacity:0.22 }; }
+    function adm0ActiveStyle(){return { color:"#0f172a", weight:3.4, fillColor:"#f59e0b", fillOpacity:0.32 }; }
+
+    function adm1BaseStyle() { return { color: "#374151", weight: 1.2, fillColor: "#000000", fillOpacity: 0 }; }
+    function adm1HoverStyle() { return { color: "#111827", weight: 2, fillColor: "#93c5fd", fillOpacity: 0.25 }; }
+    function adm1ActiveStyle(){ return { color: "#111827", weight: 2.6, fillColor: "#2563eb", fillOpacity: 0.30 }; }
+
+    function adm2BaseStyle() { return { color:"#9ca3af", weight:0.8, fillColor:"#e5e7eb", fillOpacity:0.20 }; }
+    function adm2HoverStyle(){ return { color:"#374151", weight:1.4, fillColor:"#93c5fd", fillOpacity:0.55 }; }
+    function adm2ActiveStyle(){return { color:"#111827", weight:2, fillColor:"#2563eb", fillOpacity:0.70 }; }
+
+    function adm3BaseStyle() { return { color:"#cbd5e1", weight:0.5, fillColor:"#f1f5f9", fillOpacity:0.12 }; }
+    function adm3HoverStyle(){ return { color:"#64748b", weight:1.0, fillColor:"#a7f3d0", fillOpacity:0.45 }; }
+    function adm3ActiveStyle(){return { color:"#0f172a", weight:1.6, fillColor:"#22c55e", fillOpacity:0.55 }; }
+
+    function getPaintStyle(color) {
+      if (color === 'red') return { color: '#7f1d1d', weight: 2.4, fillColor: '#dc2626', fillOpacity: 0.88 };
+      if (color === 'blue') return { color: '#1e3a8a', weight: 2.4, fillColor: '#2563eb', fillOpacity: 0.88 };
+      return null;
+    }
+
+    function getLayerStyle(kind, layer, state) {
+      const paint = getPaintStyle(paintByLayer.get(layer));
+      if (paint) return paint;
+
+      if (kind === 'ADM0') return state === 'hover' ? adm0HoverStyle() : state === 'active' ? adm0ActiveStyle() : adm0BaseStyle();
+      if (kind === 'ADM1') return state === 'hover' ? adm1HoverStyle() : state === 'active' ? adm1ActiveStyle() : adm1BaseStyle();
+      if (kind === 'ADM2') return state === 'hover' ? adm2HoverStyle() : state === 'active' ? adm2ActiveStyle() : adm2BaseStyle();
+      return state === 'hover' ? adm3HoverStyle() : state === 'active' ? adm3ActiveStyle() : adm3BaseStyle();
+    }
+
+    function applyLayerStateStyle(kind, layer, state) {
+      if (!layer) return;
+      layer.setStyle(getLayerStyle(kind, layer, state));
+    }
+
+    function registerFeatureLayer(kind, layer) {
+      allFeatureLayers.push({ kind, layer });
+    }
+
+    function setPaintMode(mode) {
+      paintMode = mode;
+      const label =
+        mode === 'red' ? 'Red' :
+        mode === 'blue' ? 'Blue' :
+        'Off';
+      elPaintStatus.textContent = `Mode: ${label}`;
+    }
+
+    function paintLayerIfNeeded(kind, layer) {
+      if (paintMode !== 'red' && paintMode !== 'blue') return;
+      paintByLayer.set(layer, paintMode);
+      applyLayerStateStyle(kind, layer, isActive(kind, layer) ? 'active' : 'base');
+    }
+
+    function clearAllPaints() {
+      for (const entry of allFeatureLayers) {
+        paintByLayer.delete(entry.layer);
+        applyLayerStateStyle(entry.kind, entry.layer, isActive(entry.kind, entry.layer) ? 'active' : 'base');
+      }
+    }
+
+    function isActive(group, layer) { return activeLayerGroup === group && activeLayer === layer; }
+
+    function resetOneLayerStyle(group, layer) {
+      if (!layer) return;
+      applyLayerStateStyle(group, layer, 'base');
+    }
+
+    function resetActiveStyle() {
+      if (!activeLayer) return;
+      setLayerPopout(activeLayer, false);
+      resetOneLayerStyle(activeLayerGroup, activeLayer);
+      activeLayer = null;
+      activeLayerGroup = null;
+    }
+
+    function setLayerPopout(layer, enabled) {
+      const el = layer?.getElement?.();
+      if (!el) return;
+
+      el.classList.toggle('poly-popout-active', enabled);
+      if (!enabled) {
+        el.classList.remove('poly-pop-burst');
+        return;
+      }
+
+      el.classList.remove('poly-pop-burst');
+      void el.offsetWidth; // restart animation each selection
+      el.classList.add('poly-pop-burst');
+    }
+
+    // ================= MAP TOP-LEFT GALLERY CONTROL =================
+    let galleryState = { kind: null, displayName: '', fileKey: '', dir: '', images: [], index: 0 };
+
+    const MapGalleryControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function() {
+        const wrap = L.DomUtil.create('div', 'mapGallery');
+        wrap.innerHTML = `
+          <div class="mg-head">
+            <div class="mg-title" id="mgTitle">No selection</div>
+            <div class="mg-actions">
+              <div class="mg-kind" id="mgKind">-</div>
+              <button type="button" class="mg-collapse" id="mgCollapseBtn" aria-expanded="true" title="Collapse top-left gallery">Collapse</button>
+            </div>
+          </div>
+          <div class="mg-body">
+            <div class="mg-frame">
+              <img id="mgImg" class="mg-img" alt="Gallery image" />
+            </div>
+            <div class="mg-nav">
+              <div class="mg-btn" id="mgPrev">&#8592;</div>
+              <div class="mg-meta" id="mgMeta">Select a polygon</div>
+              <div class="mg-btn" id="mgNext">&#8594;</div>
+            </div>
+          </div>
+        `;
+        L.DomEvent.disableClickPropagation(wrap);
+        L.DomEvent.disableScrollPropagation(wrap);
+        return wrap;
+      }
+    });
+
+    map.addControl(new MapGalleryControl());
+    function mgEl(id) { return document.getElementById(id); }
+    let mapGalleryCollapsed = false;
+
+    function setMapGalleryCollapsed(collapsed) {
+      mapGalleryCollapsed = collapsed;
+      const panel = mgEl('mgImg')?.closest('.mapGallery');
+      const btn = mgEl('mgCollapseBtn');
+      if (!panel || !btn) return;
+
+      panel.classList.toggle('collapsed', mapGalleryCollapsed);
+      btn.textContent = mapGalleryCollapsed ? 'Expand' : 'Collapse';
+      btn.setAttribute('aria-expanded', String(!mapGalleryCollapsed));
+      btn.title = mapGalleryCollapsed ? 'Expand top-left gallery' : 'Collapse top-left gallery';
+    }
+
+    function setGalleryUIEmpty(msg = 'Select a polygon') {
+      mgEl('mgTitle').textContent = 'No selection';
+      mgEl('mgKind').textContent = '-';
+      mgEl('mgMeta').textContent = msg;
+      const img = mgEl('mgImg');
+      img.removeAttribute('src');
+      img.style.opacity = '0.25';
+
+      elGalleryTitle.textContent = '';
+      elGallery.innerHTML = '';
+    }
+
+    function renderSidebarGallery() {
+      elGallery.innerHTML = '';
+
+      if (!galleryState.images.length) {
+        elGallery.innerHTML = `<div class="muted">No images found.</div>`;
+        return;
+      }
+
+      for (let i = 0; i < galleryState.images.length; i++) {
+        const src = galleryState.images[i];
+
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = `${galleryState.displayName} ${i + 1}`;
+        img.style.width = '100%';
+        img.style.height = '220px';
+        img.style.objectFit = 'contain';
+        img.style.borderRadius = '12px';
+        img.style.cursor = 'pointer';
+        img.style.background = '#111';
+
+        img.addEventListener('click', () => {
+          galleryState.index = i;
+          renderGalleryImage();
+          openLightbox(src, '');
+          syncLightboxToGallery();
+        });
+
+        elGallery.appendChild(img);
+      }
+    }
+
+    function renderGalleryImage() {
+      const img = mgEl('mgImg');
+      const meta = mgEl('mgMeta');
+
+      if (!galleryState.images.length) {
+        setGalleryUIEmpty('No images found');
+        return;
+      }
+
+      const src = galleryState.images[galleryState.index];
+      img.style.opacity = '1';
+      img.src = src;
+
+      meta.textContent = `${galleryState.kind}: ${galleryState.displayName} - ${galleryState.index + 1}/${galleryState.images.length}`;
+
+      renderSidebarGallery();
+
+      const thumbs = elGallery.querySelectorAll('img');
+      if (thumbs[galleryState.index]) thumbs[galleryState.index].scrollIntoView({ block: 'nearest' });
+    }
+
+    function galleryPrev() {
+      if (!galleryState.images.length) return;
+      galleryState.index = (galleryState.index - 1 + galleryState.images.length) % galleryState.images.length;
+      renderGalleryImage();
+    }
+
+    function galleryNext() {
+      if (!galleryState.images.length) return;
+      galleryState.index = (galleryState.index + 1) % galleryState.images.length;
+      renderGalleryImage();
+    }
+
+    function isLightboxOpen() { return elLightbox.classList.contains('open'); }
+
+    function syncLightboxToGallery() {
+      if (!isLightboxOpen()) return;
+      if (!galleryState.images.length) return;
+      const src = galleryState.images[galleryState.index];
+      elLightboxImg.src = src;
+      elLightboxCaption.textContent =
+        `${galleryState.kind}: ${galleryState.displayName} - Image ${galleryState.index + 1}/${galleryState.images.length}`;
+    }
+
+    function lightboxPrev() { if (!galleryState.images.length) return; galleryPrev(); syncLightboxToGallery(); }
+    function lightboxNext() { if (!galleryState.images.length) return; galleryNext(); syncLightboxToGallery(); }
+
+    setTimeout(() => {
+      mgEl('mgPrev').addEventListener('click', galleryPrev);
+      mgEl('mgNext').addEventListener('click', galleryNext);
+      mgEl('mgCollapseBtn').addEventListener('click', () => setMapGalleryCollapsed(!mapGalleryCollapsed));
+
+      mgEl('mgImg').addEventListener('click', () => {
+        if (!galleryState.images.length) return;
+        const src = galleryState.images[galleryState.index];
+        openLightbox(src, '');
+        syncLightboxToGallery();
+      });
+
+      setGalleryUIEmpty();
+    }, 0);
+
+    function clearSelection() {
+      resetActiveStyle();
+      elTitle.textContent = 'Select a region';
+      elHint.style.display = 'block';
+      elContent.style.display = 'none';
+      elGalleryTitle.textContent = '';
+      elGallery.innerHTML = '';
+      setGalleryUIEmpty();
+      hideCornerPreview(); // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ hide bottom-left preview too
+    }
+
+    // ================= BOTTOM-LEFT ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ-5.pngÃƒÂ¢Ã¢â€šÂ¬Ã‚Â PREVIEW CONTROL =================
+    let cornerState = { src: '', title: '' };
+
+    const CornerPreviewControl = L.Control.extend({
+      options: { position: 'bottomleft' },
+      onAdd: function() {
+        const wrap = L.DomUtil.create('div', 'cornerPreview');
+        wrap.style.display = 'none';
+        wrap.innerHTML = `
+          <div class="cp-head">
+            <div class="cp-title" id="cpTitle">ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â</div>
+            <div class="cp-tag" id="cpTag">-5.png</div>
+          </div>
+          <div class="cp-body">
+            <img id="cpImg" class="cp-img" alt="Corner preview" />
+          </div>
+        `;
+        L.DomEvent.disableClickPropagation(wrap);
+        L.DomEvent.disableScrollPropagation(wrap);
+        return wrap;
+      }
+    });
+
+    map.addControl(new CornerPreviewControl());
+    function cpEl(id){ return document.getElementById(id); }
+
+    function hideCornerPreview() {
+      const box = cpEl('cpImg')?.closest('.cornerPreview');
+      if (box) box.style.display = 'none';
+      if (cpEl('cpImg')) cpEl('cpImg').removeAttribute('src');
+      if (cpEl('cpTitle')) cpEl('cpTitle').textContent = 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â';
+      cornerState = { src: '', title: '' };
+    }
+
+    function showCornerPreview(src, title) {
+      const box = cpEl('cpImg')?.closest('.cornerPreview');
+      if (!box) return;
+
+      cornerState = { src, title };
+      cpEl('cpTitle').textContent = title || '';
+      cpEl('cpImg').src = src;
+      box.style.display = 'block';
+
+      // click opens same lightbox
+      cpEl('cpImg').onclick = () => openLightbox(src, `${title} ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â -5.png`);
+    }
+
+    // ================= NAME HELPERS =================
+    function pickFirstString(props, keys) {
+      for (const k of keys) {
+        if (typeof props?.[k] === 'string' && props[k].trim()) return props[k].trim();
+      }
+      return '';
+    }
+    function pickFirstAny(props, keys) {
+      for (const k of keys) {
+        const v = props?.[k];
+        if (v !== undefined && v !== null && String(v).trim()) return String(v).trim();
+      }
+      return '';
+    }
+
+    function getAdm2Name(props) { return pickFirstString(props, ADM2_NAME_KEYS) || 'Soum'; }
+    function getAdm3Id(props) { return pickFirstAny(props, ADM3_ID_KEYS); }
+    function getAdm3Name(props) { return pickFirstString(props, ADM3_NAME_KEYS) || getAdm3Id(props) || 'ADM3'; }
+    function getAdm3DisplayName(props) {
+      const name = pickFirstString(props, ADM3_NAME_KEYS);
+      const id = getAdm3Id(props);
+      if (name && id && name !== id) return `${name} (${id})`;
+      return name || id || 'ADM3';
+    }
+
+    // ================= SIDEBAR + MAP GALLERY =================
+    function buildGallery(kind, displayName, fileKey, layer) {
+      elTitle.textContent = displayName;
+      elHint.style.display = 'none';
+      elContent.style.display = 'block';
+      elKindBadge.textContent = kind;
+
+      elZoomBtn.onclick = () => map.fitBounds(layer.getBounds(), { padding: [18, 18] });
+      elClearBtn.onclick = clearSelection;
+
+      elGalleryTitle.textContent = displayName;
+      elGallery.innerHTML = '';
+
+      const dir =
+        kind === 'ADM0' ? ADM0_IMGS_DIR :
+        kind === 'ADM1' ? ADM1_IMGS_DIR :
+        kind === 'ADM2' ? ADM2_IMGS_DIR :
+        ADM3_IMGS_DIR;
+
+      galleryState.kind = kind;
+      galleryState.displayName = displayName;
+      galleryState.fileKey = fileKey;
+      galleryState.dir = dir;
+      galleryState.images = [];
+      galleryState.index = 0;
+
+      mgEl('mgTitle').textContent = displayName;
+      mgEl('mgKind').textContent = kind;
+      mgEl('mgMeta').textContent = 'Loading images...';
+
+      // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Try to load special ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ-5.pngÃƒÂ¢Ã¢â€šÂ¬Ã‚Â into bottom-left corner
+      const cornerSrc = `${dir}/${fileKey}-5.png`;
+      const cornerProbe = new Image();
+      cornerProbe.onload = () => showCornerPreview(cornerSrc, `${kind}: ${displayName}`);
+      cornerProbe.onerror = () => hideCornerPreview();
+      cornerProbe.src = cornerSrc;
+
+      let pending = 0;
+
+      for (let i = 1; i <= MAX_IMAGES; i++) {
+        const src = `${dir}/${fileKey}-${i}.png`;
+        pending++;
+
+        const probe = new Image();
+        probe.onload = () => { galleryState.images.push(src); pending--; if (pending === 0) finalize(); };
+        probe.onerror = () => { pending--; if (pending === 0) finalize(); };
+        probe.src = src;
+      }
+
+      function finalize() {
+        galleryState.images.sort((a, b) => {
+          const na = parseInt((a.match(/-(\d+)\.png$/) || [0, 0])[1], 10);
+          const nb = parseInt((b.match(/-(\d+)\.png$/) || [0, 0])[1], 10);
+          return na - nb;
+        });
+        renderGalleryImage();
+        syncLightboxToGallery();
+      }
+    }
+
+    // ================= SELECTION =================
+    function selectFeature(kind, layer, displayName, fileKey) {
+      resetActiveStyle();
+      activeLayer = layer;
+      activeLayerGroup = kind;
+
+      applyLayerStateStyle(kind, layer, 'active');
+      setLayerPopout(layer, true);
+
+      if (layer.bringToFront) layer.bringToFront();
+
+      // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ auto-show sidebar when selecting something
+      if (sidebarHidden) setSidebarHidden(false);
+
+      buildGallery(kind, displayName, fileKey, layer);
+    }
+
+    // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Key handling
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (isLightboxOpen()) closeLightbox();
+        else clearSelection();
+        return;
+      }
+
+      if (isLightboxOpen()) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === 'ArrowLeft') lightboxPrev();
+          if (e.key === 'ArrowRight') lightboxNext();
+        }
+        return;
+      }
+
+      const activeTag = document.activeElement?.tagName?.toLowerCase();
+      const typing = activeTag === 'input' || activeTag === 'textarea' || document.activeElement?.isContentEditable;
+      if (typing) return;
+
+      if (e.key === 'ArrowLeft') galleryPrev();
+      if (e.key === 'ArrowRight') galleryNext();
+    }, true);
+
+    // ================= ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ POLYGON SEARCH (VISIBLE ONLY) =================
+    function normalize(s) { return String(s || '').toLowerCase().trim(); }
+
+    function isLayerVisible(kind) {
+      if (kind === 'ADM0') return !!adm0Layer && map.hasLayer(adm0Layer);
+      if (kind === 'ADM1') return !!adm1Layer && map.hasLayer(adm1Layer);
+      if (kind === 'ADM2') return !!adm2Layer && map.hasLayer(adm2Layer);
+      if (kind === 'ADM3') return !!adm3Layer && map.hasLayer(adm3Layer);
+      return false;
+    }
+
+    function registerPolygonLabel(kind, layer, text) {
+      if (!text) return;
+      labelRegistry.push({ kind, layer, text });
+    }
+
+    function updateLabelVisibility() {
+      for (const entry of labelRegistry) {
+        const shouldShow =
+          showLabels &&
+          isLayerVisible(entry.kind) &&
+          (entry.kind !== 'ADM3' || showAdm3Labels);
+
+        if (shouldShow) {
+          if (!entry.layer.getTooltip()) {
+            entry.layer.bindTooltip(entry.text, {
+              permanent: true,
+              direction: 'center',
+              className: 'poly-label',
+              opacity: 0.95
+            });
+          }
+          entry.layer.openTooltip();
+        } else if (entry.layer.getTooltip()) {
+          entry.layer.unbindTooltip();
+        }
+      }
+    }
+
+    function hideResults() { elResults.style.display = 'none'; elResults.innerHTML = ''; }
+
+    function doSearch() {
+      const q = normalize(elPolySearch.value);
+      hideResults();
+      if (!q) return;
+
+      const matches = searchIndex
+        .filter(it => isLayerVisible(it.kind))
+        .filter(it => normalize(it.label).includes(q) || normalize(it.key).includes(q))
+        .slice(0, 30);
+
+      elResults.style.display = 'block';
+
+      if (!matches.length) {
+        elResults.innerHTML = `<div class="resultItem"><span>No matches in visible layers</span><span class="pill">0</span></div>`;
+        return;
+      }
+
+      for (const it of matches) {
+        const div = document.createElement('div');
+        div.className = 'resultItem';
+        div.innerHTML = `<span>${it.label}</span><span class="pill">${it.kind}</span>`;
+        div.addEventListener('click', () => {
+          if (it.kind === 'ADM2' && map.getZoom() < ADM2_INTERACT_MIN_ZOOM) map.setZoom(ADM2_INTERACT_MIN_ZOOM);
+          if (it.kind === 'ADM3' && map.getZoom() < ADM3_INTERACT_MIN_ZOOM) map.setZoom(ADM3_INTERACT_MIN_ZOOM);
+
+          map.fitBounds(it.layer.getBounds(), { padding: [18, 18] });
+          selectFeature(it.kind, it.layer, it.label, it.key);
+          hideResults();
+        });
+        elResults.appendChild(div);
+      }
+    }
+
+    elSearchBtn.addEventListener('click', doSearch);
+    elPolySearch.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doSearch();
+      if (e.key === 'Escape') hideResults();
+    });
+    elPolySearch.addEventListener('input', () => {
+      if (normalize(elPolySearch.value).length >= 2) doSearch();
+      else hideResults();
+    });
+
+    map.on('overlayadd overlayremove', () => {
+      updateLabelVisibility();
+      if (normalize(elPolySearch.value).length >= 2) doSearch();
+      else hideResults();
+    });
+
+    elToggleLabels.addEventListener('change', () => {
+      showLabels = elToggleLabels.checked;
+      updateLabelVisibility();
+    });
+    elToggleAdm3Labels.addEventListener('change', () => {
+      showAdm3Labels = elToggleAdm3Labels.checked;
+      updateLabelVisibility();
+    });
+    elPaintOffBtn.addEventListener('click', () => setPaintMode('off'));
+    elPaintRedBtn.addEventListener('click', () => setPaintMode('red'));
+    elPaintBlueBtn.addEventListener('click', () => setPaintMode('blue'));
+    elClearPaintBtn.addEventListener('click', clearAllPaints);
+
+    // ================= LOAD ADM0 + ADM1 + ADM2 + ADM3 =================
+    Promise.all([
+      fetch(ADM0_GEOJSON_PATH).then(r => { if (!r.ok) throw new Error(`ADM0 load failed: ${r.status}`); return r.json(); }),
+      fetch(ADM1_GEOJSON_PATH).then(r => { if (!r.ok) throw new Error(`ADM1 load failed: ${r.status}`); return r.json(); }),
+      fetch(ADM2_GEOJSON_PATH).then(r => { if (!r.ok) throw new Error(`ADM2 load failed: ${r.status}`); return r.json(); }),
+      fetch(ADM3_TOPOJSON_PATH).then(r => { if (!r.ok) throw new Error(`ADM3 load failed: ${r.status}`); return r.json(); })
+    ])
+    .then(([adm0Data, adm1Data, adm2Data, adm3Topo]) => {
+
+      // ---------- ADM0 ----------
+      adm0Layer = L.geoJSON(adm0Data, {
+        pane: 'paneADM0',
+        style: adm0BaseStyle,
+        onEachFeature: (feature, layer) => {
+          const props = feature?.properties || {};
+          const name = (props[ADM0_NAME_KEY] ?? 'Merged').toString();
+
+          registerFeatureLayer('ADM0', layer);
+          searchIndex.push({ kind: 'ADM0', label: name, key: name, layer });
+
+          layer.on('mouseover', () => { if (!isActive('ADM0', layer)) applyLayerStateStyle('ADM0', layer, 'hover'); });
+          layer.on('mouseout',  () => { if (!isActive('ADM0', layer)) resetOneLayerStyle('ADM0', layer); });
+          layer.on('click', () => { paintLayerIfNeeded('ADM0', layer); selectFeature('ADM0', layer, name, name); });
+
+          registerPolygonLabel('ADM0', layer, name);
+        }
+      });
+
+      // ---------- ADM1 ----------
+      adm1Layer = L.geoJSON(adm1Data, {
+        pane: 'paneADM1',
+        style: adm1BaseStyle,
+        onEachFeature: (feature, layer) => {
+          const props = feature?.properties || {};
+          const name = props[ADM1_NAME_KEY] ?? 'Unknown';
+
+          registerFeatureLayer('ADM1', layer);
+          searchIndex.push({ kind: 'ADM1', label: name, key: name, layer });
+
+          layer.on('mouseover', () => { if (!isActive('ADM1', layer)) applyLayerStateStyle('ADM1', layer, 'hover'); });
+          layer.on('mouseout',  () => { if (!isActive('ADM1', layer)) resetOneLayerStyle('ADM1', layer); });
+          layer.on('click', () => { paintLayerIfNeeded('ADM1', layer); selectFeature('ADM1', layer, name, name); });
+          registerPolygonLabel('ADM1', layer, name);
+        }
+      }).addTo(map);
+
+      // ---------- ADM2 ----------
+      adm2Layer = L.geoJSON(adm2Data, {
+        pane: 'paneADM2',
+        style: adm2BaseStyle,
+        onEachFeature: (feature, layer) => {
+          const name = getAdm2Name(feature?.properties || {});
+          registerFeatureLayer('ADM2', layer);
+          searchIndex.push({ kind: 'ADM2', label: name, key: name, layer });
+
+          layer.on('mouseover', () => {
+            if (map.getZoom() < ADM2_INTERACT_MIN_ZOOM) return;
+            if (!isActive('ADM2', layer)) applyLayerStateStyle('ADM2', layer, 'hover');
+          });
+
+          layer.on('mouseout', () => {
+            if (map.getZoom() < ADM2_INTERACT_MIN_ZOOM) return;
+            if (!isActive('ADM2', layer)) resetOneLayerStyle('ADM2', layer);
+          });
+
+          layer.on('click', () => {
+            paintLayerIfNeeded('ADM2', layer);
+            if (map.getZoom() < ADM2_INTERACT_MIN_ZOOM) {
+              map.fitBounds(layer.getBounds(), { padding: [18, 18] });
+              return;
+            }
+            selectFeature('ADM2', layer, name, name);
+          });
+
+          registerPolygonLabel('ADM2', layer, name);
+        }
+      });
+
+      // ---------- ADM3 ----------
+      const objKey = Object.keys(adm3Topo.objects || {})[0];
+      if (!objKey) throw new Error('ADM3 TopoJSON has no objects.');
+
+      const adm3Geo = topojson.feature(adm3Topo, adm3Topo.objects[objKey]);
+
+      adm3Layer = L.geoJSON(adm3Geo, {
+        pane: 'paneADM3',
+        style: adm3BaseStyle,
+        onEachFeature: (feature, layer) => {
+          const props = feature?.properties || {};
+          const displayName = getAdm3DisplayName(props);
+          const fileKey = getAdm3Id(props) || displayName;
+
+          registerFeatureLayer('ADM3', layer);
+          searchIndex.push({ kind: 'ADM3', label: displayName, key: fileKey, layer });
+
+          layer.on('mouseover', () => {
+            if (map.getZoom() < ADM3_INTERACT_MIN_ZOOM) return;
+            if (!isActive('ADM3', layer)) applyLayerStateStyle('ADM3', layer, 'hover');
+          });
+
+          layer.on('mouseout', () => {
+            if (map.getZoom() < ADM3_INTERACT_MIN_ZOOM) return;
+            if (!isActive('ADM3', layer)) resetOneLayerStyle('ADM3', layer);
+          });
+
+          layer.on('click', () => {
+            paintLayerIfNeeded('ADM3', layer);
+            if (map.getZoom() < ADM3_INTERACT_MIN_ZOOM) {
+              map.fitBounds(layer.getBounds(), { padding: [18, 18] });
+              return;
+            }
+            selectFeature('ADM3', layer, displayName, fileKey);
+          });
+
+          registerPolygonLabel('ADM3', layer, displayName);
+        }
+      });
+
+      // ---------- Toggle control ----------
+      L.control.layers(
+        {
+          "OpenStreetMap": osm,
+          "OSM Humanitarian": osmHOT,
+          "None": emptyBase,
+        },
+        {
+          "ADM0 (Toirog)": adm0Layer,
+          "ADM1 (Aimag/Niislel)": adm1Layer,
+          "ADM2 (Soums/District)": adm2Layer,
+          "ADM3 (Bag/Khoroo)": adm3Layer
+        },
+        { collapsed: false }
+      ).addTo(map);
+
+      map.fitBounds(adm1Layer.getBounds(), { padding: [12, 12] });
+      updateLabelVisibility();
+
+      map.on('zoomend', () => {
+        const z = map.getZoom();
+        if (activeLayerGroup === 'ADM2' && z < ADM2_INTERACT_MIN_ZOOM) resetActiveStyle();
+        if (activeLayerGroup === 'ADM3' && z < ADM3_INTERACT_MIN_ZOOM) resetActiveStyle();
+      });
+    })
+    .catch(err => {
+      console.error(err);
+      alert(err.message);
+    });
+  </script>
+</body>
+</html>
